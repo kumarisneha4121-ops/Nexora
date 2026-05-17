@@ -3,3 +3,6 @@ twinserviceAccountKey.json
 *serviceAccountKey*.json
 tasks/
 __pycache__/
+.venv/
+.env
+__pycache__/

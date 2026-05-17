@@ -1,0 +1,8 @@
+{
+  "task_id": "003",
+  "prompt": "Read this data and give me a quick rundown of the top EV charging networks, apps, and standards mentioned.",
+  "actions": [
+    {"action": "open_url", "value": "https://en.wikipedia.org/wiki/Charging_station"},
+    {"action": "extract_visible_text"}
+  ]
+}
