@@ -2,7 +2,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from typing import Optional
 
-from services import task_service
+import services as task_service
 
 
 router = APIRouter(
