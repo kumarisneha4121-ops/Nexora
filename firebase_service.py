@@ -1,0 +1,70 @@
+import os
+from datetime import datetime
+from typing import Optional
+
+from dotenv import load_dotenv
+import firebase_admin
+from firebase_admin import credentials, firestore
+
+
+load_dotenv()
+
+SERVICE_ACCOUNT_PATH = os.getenv("FIREBASE_CREDENTIALS")
+
+if not firebase_admin._apps:
+    cred = credentials.Certificate(SERVICE_ACCOUNT_PATH)
+    firebase_admin.initialize_app(cred)
+
+db = firestore.client()
+
+
+def now_iso():
+    return datetime.now().isoformat(timespec="seconds")
+
+
+def create_task_document(task_id: str, command: str, description: Optional[str] = None, source: str = "chat"):
+    task_data = {
+        "task_id": task_id,
+        "command": command,
+        "description": description,
+        "source": source,
+        "status": "queued",
+        "current_step": "Task created",
+        "progress": "0%",
+        "result": None,
+        "error": None,
+        "created_at": now_iso(),
+        "updated_at": now_iso()
+    }
+
+    db.collection("tasks").document(task_id).set(task_data)
+
+    return task_data
+
+
+def get_task_document(task_id: str):
+    doc = db.collection("tasks").document(task_id).get()
+
+    if not doc.exists:
+        return None
+
+    return doc.to_dict()
+
+
+def get_all_task_documents():
+    docs = db.collection("tasks").stream()
+
+    tasks = []
+
+    for doc in docs:
+        tasks.append(doc.to_dict())
+
+    return tasks
+
+
+def update_task_document(task_id: str, update_data: dict):
+    update_data["updated_at"] = now_iso()
+
+    db.collection("tasks").document(task_id).update(update_data)
+
+    return get_task_document(task_id)

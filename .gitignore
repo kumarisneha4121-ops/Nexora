@@ -1,0 +1,5 @@
+.env
+twinserviceAccountKey.json
+*serviceAccountKey*.json
+tasks/
+__pycache__/
