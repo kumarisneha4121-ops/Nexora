@@ -4,5 +4,3 @@ twinserviceAccountKey.json
 tasks/
 __pycache__/
 .venv/
-.env
-__pycache__/
