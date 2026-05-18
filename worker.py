@@ -1,6 +1,7 @@
 import json
 import time
 import os
+from email_service import send_email
 from pathlib import Path
 from datetime import datetime
 from dotenv import load_dotenv
@@ -21,13 +22,14 @@ from firebase_service import (get_queued_task,update_task_status,save_task_resul
 def generate_browser_plan(user_command):
     print(" Planning Phase: Deciding how to navigate the web...")
     planner_prompt = f"""
-    You are an autonomous web scraper. The user wants to: "{user_command}"
-    Generate a JSON array of browser actions to fulfill this request.
+    You are an autonomous web research and communication agent. The user wants to: "{user_command}"
+    Generate a JSON array of actions to fulfill this request.
     
     CRITICAL RULES:
     1. Always start with {{"action": "open_url", "value": "https://search.yahoo.com/search?p=YOUR+SEARCH+QUERY"}} (Format query with +).
-    2. Always end with {{"action": "extract_visible_text"}}
-    3. You are STRICTLY FORBIDDEN from using any action names other than "open_url", "scroll_down", and "extract_visible_text". Do not try to use "click" or "type".
+    2. Always use {{"action": "extract_visible_text"}} to get the data.
+    3. If the user asks to email the results, add a final action: {{"action": "send_email", "value": {{"to": "extract_email_address_here", "subject": "Nexora Research Result"}}}}
+    4. You are STRICTLY FORBIDDEN from using any other actions.
     
     Output ONLY a valid JSON array. Do not use markdown blocks like ```json.
     """
@@ -56,6 +58,8 @@ def run_worker_loop():
             update_task_status(task_id, "running", "50%", "Scraping website...")
 
             extracted_results = []
+            email_target = None
+            email_subject = None
 
             with sync_playwright() as p:
                 browser = p.chromium.launch(headless=True)
@@ -63,6 +67,12 @@ def run_worker_loop():
                 browser_svc = BrowserService(page)
 
                 for action in actions:
+                
+                    if action["action"] == "send_email":
+                        email_target = action["value"].get("to")
+                        email_subject = action["value"].get("subject", "Nexora Research")
+                        continue 
+                    
                     output = browser_svc.execute_action(action)
                     if output:
                         extracted_results.append(output)
@@ -78,11 +88,19 @@ def run_worker_loop():
                 contents=f"""
                 User asked: "{user_command}"
                 Raw data: {raw_scraped_text}
-                Answer based only on this data.
+                Answer based only on this data. Format it cleanly.
                 """
             )
 
-            save_task_result(task_id, final_response.text)
+            
+            final_text = final_response.text
+            save_task_result(task_id, final_text)
+
+            
+            if email_target:
+                print(f" Sending email to {email_target}...")
+                update_task_status(task_id, "running", "95%", f"Sending email to {email_target}...")
+                send_email(email_target, email_subject, final_text)
 
             update_task_status(
                 task_id,
