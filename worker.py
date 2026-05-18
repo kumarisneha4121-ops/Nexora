@@ -7,44 +7,16 @@ from dotenv import load_dotenv
 from google import genai
 from playwright.sync_api import sync_playwright
 from browser_service import BrowserService
-
+from firebase_service import get_queued_task,update_task_status,save_task_result
 load_dotenv()
 client = genai.Client(api_key=os.environ.get("GEMINI_API_KEY"))
-TASKS_DIR = Path("C:/twin/tasks")
-
 def now_iso():
     return datetime.now().isoformat(timespec="seconds")
 
-def load_json(path):
-    with open(path, "r", encoding="utf-8") as f:
-        return json.load(f)
+from firebase_service import (get_queued_task,update_task_status,save_task_result)
 
-def save_json(path, data):
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=4)
 
-def find_queued_task():
-    if not TASKS_DIR.exists():
-        return None
-    for task_dir in TASKS_DIR.iterdir():
-        if not task_dir.is_dir(): continue
-        status_file = task_dir / "status.json"
-        if not status_file.exists(): continue
-        status_data = load_json(status_file)
-        if status_data.get("status") == "queued":
-            return task_dir
-    return None
 
-def update_status(task_dir, status, progress, step, result=None):
-    status_file = task_dir / "status.json"
-    status_data = load_json(status_file)
-    status_data["status"] = status
-    status_data["progress"] = progress
-    status_data["current_step"] = step
-    status_data["updated_at"] = now_iso()
-    if result:
-        status_data["result"] = result
-    save_json(status_file, status_data)
 
 def generate_browser_plan(user_command):
     print(" Planning Phase: Deciding how to navigate the web...")
@@ -64,59 +36,63 @@ def generate_browser_plan(user_command):
     return json.loads(raw_text)
 
 def run_worker_loop():
-    print(" Nexora Unified Brain is online. Listening for tasks in C:/twin/tasks...")
-    memory = load_json("memory.json") 
+    print("Worker online. Listening for Firebase tasks...")
 
     while True:
-        task_dir = find_queued_task()
-        if not task_dir:
+        task_data = get_queued_task()
+
+        if not task_data:
             time.sleep(2)
             continue
 
-        print(f"\n Task found! Processing: {task_dir.name}")
-        task_file = task_dir / "task.json"
-        result_file = task_dir / "result.json"
-        task_data = load_json(task_file)
-        user_command = task_data.get("command", task_data.get("prompt", ""))
-
-        update_status(task_dir, "running", "20%", "AI generating browser plan...")
+        task_id = task_data["task_id"]
+        user_command = task_data.get("command", "")
 
         try:
-            
+            update_task_status(task_id, "running", "20%", "AI generating browser plan...")
+
             actions = generate_browser_plan(user_command)
-            update_status(task_dir, "running", "50%", "Scraping target website...")
+
+            update_task_status(task_id, "running", "50%", "Scraping website...")
+
             extracted_results = []
+
             with sync_playwright() as p:
                 browser = p.chromium.launch(headless=True)
                 page = browser.new_page()
                 browser_svc = BrowserService(page)
+
                 for action in actions:
                     output = browser_svc.execute_action(action)
-                    if output: extracted_results.append(output)
+                    if output:
+                        extracted_results.append(output)
+
                 browser.close()
 
-            update_status(task_dir, "running", "80%", "Analyzing scraped data...")
+            update_task_status(task_id, "running", "80%", "Analyzing scraped data...")
+
             raw_scraped_text = str(extracted_results)[:3000]
-            analysis_prompt = f"""
-            You are {memory['agent_name']}. Style: {memory['writing_style']}. Format: {memory['preferences']['output_format']}.
-            User asked: "{user_command}"
-            Raw data: {raw_scraped_text}
-            Answer the user's question based ONLY on this raw data.
-            """
-            final_response = client.models.generate_content(model='gemini-2.5-flash', contents=analysis_prompt)
-            result_data = {
-                "task_id": task_data.get("task_id", task_dir.name),
-                "command": user_command,
-                "ai_response": final_response.text,
-                "completed_at": now_iso()
-            }
-            save_json(result_file, result_data)
-            update_status(task_dir, "completed", "100%", "Task executed successfully", result=final_response.text)
-            print(f"Task {task_dir.name} completed successfully.")
+
+            final_response = client.models.generate_content(
+                model="gemini-2.5-flash",
+                contents=f"""
+                User asked: "{user_command}"
+                Raw data: {raw_scraped_text}
+                Answer based only on this data.
+                """
+            )
+
+            save_task_result(task_id, final_response.text)
+
+            update_task_status(
+                task_id,
+                "completed",
+                "100%",
+                "Task executed successfully"
+            )
 
         except Exception as e:
-            print(f"Error processing task: {e}")
-            update_status(task_dir, "failed", "0%", f"Error: {str(e)}")
+            update_task_status(task_id, "failed", "0%", str(e))
 
 if __name__ == "__main__":
     run_worker_loop()

@@ -68,3 +68,32 @@ def update_task_document(task_id: str, update_data: dict):
     db.collection("tasks").document(task_id).update(update_data)
 
     return get_task_document(task_id)
+
+def get_queued_task():
+    docs = (
+        db.collection("tasks")
+        .where("status", "==", "queued")
+        .limit(1)
+        .stream()
+    )
+
+    for doc in docs:
+        data = doc.to_dict()
+        data["task_id"] = doc.id
+        return data
+
+    return None
+
+def update_task_status(task_id, status, progress, current_step):
+    db.collection("tasks").document(task_id).update({
+        "status": status,
+        "progress": progress,
+        "current_step": current_step,
+        "updated_at": datetime.now().isoformat(timespec="seconds")
+    })
+
+def save_task_result(task_id, result):
+    db.collection("tasks").document(task_id).update({
+        "result": result,
+        "completed_at": datetime.now().isoformat(timespec="seconds")
+    })
