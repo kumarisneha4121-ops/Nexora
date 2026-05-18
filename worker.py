@@ -25,7 +25,7 @@ def generate_browser_plan(user_command):
     Generate a JSON array of browser actions to fulfill this request.
     
     CRITICAL RULES:
-    1. Always start with {{"action": "open_url", "value": "https://lite.duckduckgo.com/lite/?q=YOUR+SEARCH+QUERY"}} (Format query with +).
+    1. Always start with {{"action": "open_url", "value": "https://search.yahoo.com/search?p=YOUR+SEARCH+QUERY"}} (Format query with +).
     2. Always end with {{"action": "extract_visible_text"}}
     3. You are STRICTLY FORBIDDEN from using any action names other than "open_url", "scroll_down", and "extract_visible_text". Do not try to use "click" or "type".
     
@@ -59,7 +59,7 @@ def run_worker_loop():
 
             with sync_playwright() as p:
                 browser = p.chromium.launch(headless=True)
-                page = browser.new_page()
+                page = browser.new_page(user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
                 browser_svc = BrowserService(page)
 
                 for action in actions:
