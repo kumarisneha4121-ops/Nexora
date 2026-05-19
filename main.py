@@ -1,11 +1,58 @@
-from fastapi import FastAPI
+import asyncio
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
 from task_routes import router as task_router
+import services as task_service
 
 app = FastAPI()
 
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"], 
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 app.include_router(task_router)
-
 
 @app.get("/")
 def home():
     return {"message": "backend is running"}
+
+
+@app.websocket("/ws/tasks/{task_id}")
+async def websocket_endpoint(websocket: WebSocket, task_id: str):
+    await websocket.accept()
+    
+    try:
+        last_status = None
+        
+        while True:
+    
+            task = task_service.get_task(task_id)
+            
+            if task is None:
+                await websocket.send_json({"error": "Task not found"})
+                break
+                
+            current_data = {
+                "task_id": task.get("task_id"),
+                "status": task.get("status"),
+                "progress": task.get("progress"),
+                "current_step": task.get("current_step"),
+                "result": task.get("result")
+            }
+            
+            if current_data != last_status:
+                await websocket.send_json(current_data)
+                last_status = current_data
+                
+
+            if task.get("status") in ["completed", "failed", "cancelled"]:
+                break
+                
+            
+            await asyncio.sleep(2)
+            
+    except WebSocketDisconnect:
+        print(f"Client disconnected: {task_id}")
