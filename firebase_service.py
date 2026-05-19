@@ -97,3 +97,10 @@ def save_task_result(task_id, result):
         "result": result,
         "completed_at": datetime.now().isoformat(timespec="seconds")
     })
+
+def get_task_by_id(task_id: str):
+    """
+    An explicit wrapper for get_task_document to match the exact function 
+    name imported inside your isolated new_worker.py.
+    """
+    return get_task_document(task_id)

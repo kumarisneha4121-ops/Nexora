@@ -25,10 +25,15 @@ def create_task(request: TaskCreateRequest):
         source=request.source
     )
 
+    from docker_launcher import launch_container
+
+    container_started = launch_container(task["task_id"])
+
     return {
         "task_id": task["task_id"],
         "status": task["status"],
-        "message": "Task created successfully"
+        "container_started": container_started,
+        "message": "Task created and Docker worker launch requested"
     }
 
 
