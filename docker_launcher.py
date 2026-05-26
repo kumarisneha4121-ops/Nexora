@@ -5,7 +5,6 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-
 def launch_container(task_id: str):
     try:
         client = docker.from_env()
@@ -18,7 +17,8 @@ def launch_container(task_id: str):
             image="twin-worker-image:latest",
             command=f"python new_worker.py --task_id {task_id}",
             environment={
-                "GEMINI_API_KEY": os.environ.get("GEMINI_API_KEY")
+                "GEMINI_API_KEY": os.environ.get("GEMINI_API_KEY"),
+                "GROQ_API_KEY": os.environ.get("GROQ_API_KEY") 
             },
             volumes={
                 str(current_dir): {

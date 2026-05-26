@@ -2,7 +2,8 @@ import json
 import time
 import os
 import sys
-import argparse  # Added to read the incoming task_id from Docker
+import argparse
+import base64
 from email_service import send_email
 from pathlib import Path
 from datetime import datetime
@@ -10,8 +11,8 @@ from dotenv import load_dotenv
 from groq import Groq  
 from playwright.sync_api import sync_playwright
 from browser_service import BrowserService
+from firebase_admin import firestore
 
-# Import your explicit ID fetcher alongside status tools
 from firebase_service import get_task_by_id, update_task_status, save_task_result
 
 load_dotenv()
@@ -50,12 +51,25 @@ def generate_browser_plan(user_command):
     parsed_json = json.loads(raw_text)
     return parsed_json.get("actions", [])
 
+def stream_live_frame(page, task_id, step_msg, progress_pct):
+    """Takes a picture of the ghost browser and pushes it to the UI stream."""
+    try:
+        
+        screenshot = page.screenshot(type="jpeg", quality=65)
+        b64_img = base64.b64encode(screenshot).decode('utf-8')
+        data_uri = f"data:image/jpeg;base64,{b64_img}"
+        
+        
+        db = firestore.client()
+        db.collection("tasks").document(task_id).update({
+            "current_step": step_msg,
+            "progress": progress_pct,
+            "live_frame": data_uri,
+            "updated_at": now_iso()
+        })
+    except Exception as e:
+        pass 
 def run_single_task():
-    """
-    Parses the command line arguments provided by Docker, pulls the single targeted
-    task context from Firebase, executes it headlessly, and shuts down.
-    """
-    # 1. Setup argument parsing to catch the --task_id from docker_launcher.py
     parser = argparse.ArgumentParser(description="Nexora Isolated Worker Process Instance")
     parser.add_argument("--task_id", required=True, help="The target Firestore tracking document ID")
     args = parser.parse_args()
@@ -63,58 +77,73 @@ def run_single_task():
     task_id = args.task_id
     print(f" Container Booted. Targeted Task Context ID: {task_id}")
 
-    # 2. Grab the unique task directly by its ID instead of looping through a queue
     task_data = get_task_by_id(task_id)
 
     if not task_data:
         print(f"Critical Error: Task ID {task_id} could not be retrieved from Firestore context.")
-        sys.exit(1) # Crash the container safely so logs show the failure
+        sys.exit(1)
 
     user_command = task_data.get("command", "")
 
     try:
-        update_task_status(task_id, "running", "20%", "AI generating browser plan...")
-
+        update_task_status(task_id, "running", "15%", "AI generating browser plan...")
         actions = generate_browser_plan(user_command)
-
-        update_task_status(task_id, "running", "50%", "Scraping website...")
 
         extracted_results = []
         email_target = None
         email_subject = None
 
         with sync_playwright() as p:
-            # Headless is True here so Playwright doesn't crash inside the background Linux kernel
             browser = p.chromium.launch(headless=True)
-            page = browser.new_page(user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
+            
+            page = browser.new_page(
+                viewport={"width": 1280, "height": 720}, 
+                user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+            )
             browser_svc = BrowserService(page)
+            
+            stream_live_frame(page, task_id, "Launching isolated ghost browser...", "25%")
+            time.sleep(1)
 
-            for action in actions:
+            for i, action in enumerate(actions):
                 if action["action"] == "send_email":
                     email_target = action["value"].get("to")
                     email_subject = action["value"].get("subject", "Nexora Research")
-                    continue 
+                    
+                    stream_live_frame(page, task_id, "Opening secure email portal...", "80%")
+                    
+            
+                    sandbox_url = "data:text/html,<html><body style='background:%230B0F19;color:%2300FFCC;font-family:monospace;padding:40px;'><h2>[ NEXORA AGENTIC SECURE TERMINAL ]</h2><textarea id='box' style='width:100%;height:75vh;background:%23131A2A;color:%23FFFFFF;padding:20px;font-size:18px;border:1px solid %2300FFCC;outline:none;'></textarea></body></html>"
+                    page.goto(sandbox_url)
+                    time.sleep(1)
+                    
+                    
+                    email_draft = f"To: {email_target}\nSubject: {email_subject}\n\nDrafting AI data analysis..."
+                    page.locator("#box").fill(email_draft)
+                    
+                    stream_live_frame(page, task_id, f"Drafting email to {email_target}...", "85%")
+                    time.sleep(2)
+                    continue
                 
+                stream_live_frame(page, task_id, f"Executing: {action['action']}", f"{30 + i*10}%")
                 output = browser_svc.execute_action(action)
+                time.sleep(1.5) 
+                stream_live_frame(page, task_id, "Extracting visible text from page...", f"{35 + i*10}%")
+                
                 if output:
                     extracted_results.append(output)
 
             browser.close()
 
-        update_task_status(task_id, "running", "80%", "Analyzing scraped data...")
+        update_task_status(task_id, "running", "90%", "Analyzing scraped data with Llama-3.1...")
 
         raw_scraped_text = str(extracted_results)[:3000]
-
         final_response = client.chat.completions.create(
             model="llama-3.1-8b-instant",
             messages=[
                 {
                     "role": "user", 
-                    "content": f"""
-                    User asked: "{user_command}"
-                    Raw data: {raw_scraped_text}
-                    Answer based only on this data. Format it cleanly.
-                    """
+                    "content": f"User asked: '{user_command}'. Raw data: {raw_scraped_text}. Answer based only on this data. Format cleanly."
                 }
             ]
         )
@@ -123,16 +152,11 @@ def run_single_task():
         save_task_result(task_id, final_text)
 
         if email_target:
-            print(f" Sending email to {email_target}...")
-            update_task_status(task_id, "running", "95%", f"Sending email to {email_target}...")
+            print(f" Sending real email to {email_target}...")
+            update_task_status(task_id, "running", "95%", f"Sending finalized email to {email_target}...")
             send_email(email_target, email_subject, final_text)
 
-        update_task_status(
-            task_id,
-            "completed",
-            "100%",
-            "Task executed successfully"
-        )
+        update_task_status(task_id, "completed", "100%", "Task executed successfully")
         print("Task execution finished perfectly. Exiting worker container cleanly...")
 
     except Exception as e:

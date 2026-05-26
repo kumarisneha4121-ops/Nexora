@@ -1007,7 +1007,9 @@
           <span id="progress-pct">0%</span>
         </div>
       </div>
-
+      <div id="live-screen-container" style="display: none; margin-top: 15px; border-radius: 8px; overflow: hidden; border: 1px solid var(--border-glow); box-shadow: 0 0 15px var(--cyan-dim);">
+       <img id="live-screen-img" src="" style="width: 100%; display: block;" />
+      </div>
       <div id="activity-feed"></div>
 
       <div class="activity-thought">
@@ -1190,7 +1192,13 @@ function connectWebSocket(taskId, typingId) {
       return;
     }
 
-    const { status, progress, current_step, result } = msg;
+    const { status, progress, current_step, result, live_frame } = msg;
+
+// NEW: If a frame comes through, turn on the TV and show the image!
+if (live_frame) {
+  document.getElementById('live-screen-container').style.display = 'block';
+  document.getElementById('live-screen-img').src = live_frame;
+}
 
     if (typeof progress === 'number') {
       setProgress(progress, current_step || '');
