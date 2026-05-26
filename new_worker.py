@@ -4,6 +4,7 @@ import os
 import sys
 import argparse
 import base64
+import threading
 from email_service import send_email
 from pathlib import Path
 from datetime import datetime
@@ -51,24 +52,18 @@ def generate_browser_plan(user_command):
     parsed_json = json.loads(raw_text)
     return parsed_json.get("actions", [])
 
-def stream_live_frame(page, task_id, step_msg, progress_pct):
-    """Takes a picture of the ghost browser and pushes it to the UI stream."""
+# --- BACKGROUND THREAD UPLOADER ---
+def push_frame_to_db(task_id, data_uri):
+    """Uploads the video frame in the background so the camera never freezes."""
     try:
-        
-        screenshot = page.screenshot(type="jpeg", quality=65)
-        b64_img = base64.b64encode(screenshot).decode('utf-8')
-        data_uri = f"data:image/jpeg;base64,{b64_img}"
-        
-        
         db = firestore.client()
         db.collection("tasks").document(task_id).update({
-            "current_step": step_msg,
-            "progress": progress_pct,
             "live_frame": data_uri,
             "updated_at": now_iso()
         })
-    except Exception as e:
-        pass 
+    except Exception:
+        pass
+
 def run_single_task():
     parser = argparse.ArgumentParser(description="Nexora Isolated Worker Process Instance")
     parser.add_argument("--task_id", required=True, help="The target Firestore tracking document ID")
@@ -102,33 +97,71 @@ def run_single_task():
             )
             browser_svc = BrowserService(page)
             
-            stream_live_frame(page, task_id, "Launching isolated ghost browser...", "25%")
-            time.sleep(1)
+           
+            cdp = page.context.new_cdp_session(page)
+            
+            stream_state = {"last_update": 0}
+            
+            def handle_screencast(event):
+                try:
+                    session_id = event.get("sessionId")
+                    
+                    cdp.send("Page.screencastFrameAck", {"sessionId": session_id})
+                    
+                    
+                    current_time = time.time()
+                    if current_time - stream_state["last_update"] < 0.5:
+                        return
+                    stream_state["last_update"] = current_time
+                    
+                   
+                    b64_img = event.get("data")
+                    data_uri = f"data:image/jpeg;base64,{b64_img}"
+                    threading.Thread(target=push_frame_to_db, args=(task_id, data_uri)).start()
+                except Exception:
+                    pass
+
+            cdp.on("Page.screencastFrame", handle_screencast)
+            cdp.send("Page.startScreencast", {"format": "jpeg", "quality": 30, "everyNthFrame": 5})
+            
+
+            update_task_status(task_id, "running", "25%", "Launching isolated ghost browser...")
+            
+            
+            page.wait_for_timeout(1000)
+            
+            
+            try:
+                diag_shot = page.screenshot(type="jpeg", quality=30)
+                diag_uri = f"data:image/jpeg;base64,{base64.b64encode(diag_shot).decode()}"
+                threading.Thread(target=push_frame_to_db, args=(task_id, diag_uri)).start()
+            except Exception:
+                pass
 
             for i, action in enumerate(actions):
                 if action["action"] == "send_email":
                     email_target = action["value"].get("to")
                     email_subject = action["value"].get("subject", "Nexora Research")
                     
-                    stream_live_frame(page, task_id, "Opening secure email portal...", "80%")
+                    update_task_status(task_id, "running", "80%", "Opening secure email portal...")
                     
-            
                     sandbox_url = "data:text/html,<html><body style='background:%230B0F19;color:%2300FFCC;font-family:monospace;padding:40px;'><h2>[ NEXORA AGENTIC SECURE TERMINAL ]</h2><textarea id='box' style='width:100%;height:75vh;background:%23131A2A;color:%23FFFFFF;padding:20px;font-size:18px;border:1px solid %2300FFCC;outline:none;'></textarea></body></html>"
                     page.goto(sandbox_url)
-                    time.sleep(1)
-                    
+                    page.wait_for_timeout(1000)
                     
                     email_draft = f"To: {email_target}\nSubject: {email_subject}\n\nDrafting AI data analysis..."
                     page.locator("#box").fill(email_draft)
                     
-                    stream_live_frame(page, task_id, f"Drafting email to {email_target}...", "85%")
-                    time.sleep(2)
+                    update_task_status(task_id, "running", "85%", f"Drafting email to {email_target}...")
+                    page.wait_for_timeout(2000)
                     continue
                 
-                stream_live_frame(page, task_id, f"Executing: {action['action']}", f"{30 + i*10}%")
+                update_task_status(task_id, "running", f"{30 + i*10}%", f"Executing: {action['action']}")
                 output = browser_svc.execute_action(action)
-                time.sleep(1.5) 
-                stream_live_frame(page, task_id, "Extracting visible text from page...", f"{35 + i*10}%")
+                
+                page.wait_for_timeout(1500) 
+                
+                update_task_status(task_id, "running", f"{35 + i*10}%", "Extracting visible text from page...")
                 
                 if output:
                     extracted_results.append(output)
@@ -152,15 +185,12 @@ def run_single_task():
         save_task_result(task_id, final_text)
 
         if email_target:
-            print(f" Sending real email to {email_target}...")
             update_task_status(task_id, "running", "95%", f"Sending finalized email to {email_target}...")
             send_email(email_target, email_subject, final_text)
 
         update_task_status(task_id, "completed", "100%", "Task executed successfully")
-        print("Task execution finished perfectly. Exiting worker container cleanly...")
 
     except Exception as e:
-        print(f" Exception caught during isolation loop execution: {str(e)}")
         update_task_status(task_id, "failed", "0%", str(e))
         sys.exit(1)
 

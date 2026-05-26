@@ -28,7 +28,6 @@ async def websocket_endpoint(websocket: WebSocket, task_id: str):
         last_status = None
         
         while True:
-    
             task = task_service.get_task(task_id)
             
             if task is None:
@@ -40,19 +39,18 @@ async def websocket_endpoint(websocket: WebSocket, task_id: str):
                 "status": task.get("status"),
                 "progress": task.get("progress"),
                 "current_step": task.get("current_step"),
-                "result": task.get("result")
+                "result": task.get("result"),
+                "live_frame": task.get("live_frame")  
             }
             
             if current_data != last_status:
                 await websocket.send_json(current_data)
                 last_status = current_data
-                
-
+            
             if task.get("status") in ["completed", "failed", "cancelled"]:
                 break
-                
-            
-            await asyncio.sleep(2)
+        
+            await asyncio.sleep(0.1) 
             
     except WebSocketDisconnect:
         print(f"Client disconnected: {task_id}")
