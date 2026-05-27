@@ -13,6 +13,7 @@ from groq import Groq
 from playwright.sync_api import sync_playwright
 from browser_service import BrowserService
 from firebase_admin import firestore
+from blinkit_service import BlinkitService
 
 from firebase_service import get_task_by_id, update_task_status, save_task_result
 
@@ -27,21 +28,34 @@ def generate_browser_plan(user_command):
     print(" Planning Phase: Deciding how to navigate the web...")
     planner_prompt = f"""
     You are an autonomous web research and communication agent. The user wants to: "{user_command}"
-    
-    CRITICAL RULES:
-    1. Always start with {{"action": "open_url", "value": "https://search.yahoo.com/search?p=YOUR+SEARCH+QUERY"}} (Format query with +).
-    2. Always use {{"action": "extract_visible_text"}} to get the data.
-    3. If the user asks to email the results, add a final action: {{"action": "send_email", "value": {{"to": "extract_email_address_here", "subject": "Nexora Research Result"}}}}
-    4. You are STRICTLY FORBIDDEN from using any other actions.
-    
-    Output a JSON object containing a key called "actions" which holds the array of tasks. Example:
-    {{
-      "actions": [
-         {{"action": "open_url", "value": "..."}},
-         {{"action": "extract_visible_text"}}
-      ]
-    }}
-    """
+
+    AVAILABLE ACTIONS:
+    Research Actions:
+1. {{"action": "open_url", "value": "https://example.com"}}
+2. {{"action": "extract_visible_text"}}
+3. {{"action": "click_text", "value": "text"}}
+4. {{"action": "type_text", "value": "some text"}}
+Blinkit Shopping Actions:
+5. {{"action": "open_blinkit"}}
+6. {{"action": "blinkit_add_to_cart", "value": "tomato"}}
+Email Action:
+7. {{"action": "send_email", "value": {{"to": "example@gmail.com", "subject": "Nexora Research Result"}}}}
+
+    RULES:
+1. If user asks for research/information/search, use browser research actions.
+2. If user asks for groceries/shopping/cart/order, use Blinkit actions.
+3. Return ONLY valid JSON.
+4. Do not explain anything.
+Output format example:
+
+{{
+  "actions": [
+    {{"action": "open_blinkit"}},
+    {{"action": "blinkit_add_to_cart", "value": "tomato"}}
+  ]
+}}
+"""
+   
     response = client.chat.completions.create(
         model="llama-3.1-8b-instant",
         messages=[{"role": "user", "content": planner_prompt}],
@@ -80,6 +94,7 @@ def run_single_task():
 
     user_command = task_data.get("command", "")
 
+
     try:
         update_task_status(task_id, "running", "15%", "AI generating browser plan...")
         actions = generate_browser_plan(user_command)
@@ -89,15 +104,17 @@ def run_single_task():
         email_subject = None
 
         with sync_playwright() as p:
-            browser = p.chromium.launch(headless=True)
+            browser = p.chromium.launch(headless=False)
             
             page = browser.new_page(
                 viewport={"width": 1280, "height": 720}, 
                 user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
             )
             browser_svc = BrowserService(page)
+            blinkit_svc = BlinkitService(page)
             
-           
+
+            
             cdp = page.context.new_cdp_session(page)
             
             stream_state = {"last_update": 0}
@@ -139,6 +156,14 @@ def run_single_task():
                 pass
 
             for i, action in enumerate(actions):
+                if action["action"] == "open_blinkit":
+                   blinkit_svc.open_blinkit()
+                   continue
+
+                if action["action"] == "blinkit_add_to_cart":
+                    blinkit_svc.add_to_cart(action["value"])
+                    continue
+
                 if action["action"] == "send_email":
                     email_target = action["value"].get("to")
                     email_subject = action["value"].get("subject", "Nexora Research")
