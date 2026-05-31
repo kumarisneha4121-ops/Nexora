@@ -38,7 +38,7 @@ def generate_browser_plan(user_command):
 4. {{"action": "type_text", "value": "some text"}}
 Blinkit Shopping Actions:
 5. {{"action": "open_blinkit"}}
-6. {{"action": "blinkit_add_to_cart", "value": "tomato"}}
+6. {{"action": "blinkit_add_to_cart", "value": "exact item name from user command"}}
 Email Action:
 7. {{"action": "send_email", "value": {{"to": "example@gmail.com", "subject": "Nexora Research Result"}}}}
 
@@ -47,12 +47,13 @@ Email Action:
 2. If user asks for groceries/shopping/cart/order, use Blinkit actions.
 3. Return ONLY valid JSON.
 4. Do not explain anything.
+5. For Blinkit items, keep the full product name. Do not shorten it.
 Output format example:
 
 {{
   "actions": [
     {{"action": "open_blinkit"}},
-    {{"action": "blinkit_add_to_cart", "value": "tomato"}}
+    {{"action": "blinkit_add_to_cart", "value": "Cadbury Dairy Milk Silk Oreo"}}
   ]
 }}
 """
@@ -93,7 +94,7 @@ def run_single_task():
         sys.exit(1)
 
     user_command = task_data.get("command", "")
-
+    
     try:
         update_task_status(task_id, "running", "15%", "AI generating browser plan...")
         actions = generate_browser_plan(user_command)
@@ -156,13 +157,15 @@ def run_single_task():
                 if action["action"] == "open_blinkit":
                     update_task_status(task_id, "running", f"{30 + i*5}%", "Navigating to Blinkit...")
                     blinkit_svc.open_blinkit()
+                    blinkit_svc.set_location("Motihari Bus Stand")
                     page.wait_for_timeout(2000) 
                     continue
 
                 if action["action"] == "blinkit_add_to_cart":
                     item = action["value"]
                     update_task_status(task_id, "running", f"{35 + i*5}%", f"Searching Blinkit for {item}...")
-                    blinkit_svc.add_to_cart(item)
+                    blinkit_svc.search_item(item)
+                    blinkit_svc.add_first_item()
                     page.wait_for_timeout(3000) 
                     continue
 
@@ -172,14 +175,12 @@ def run_single_task():
                     
                     update_task_status(task_id, "running", "80%", "Navigating to Yahoo Mail...")
                     
-                    
                     page.goto("https://mail.yahoo.com/")
                     page.wait_for_timeout(3000) 
                     
                     update_task_status(task_id, "running", "85%", f"Drafting email to {email_target}...")
                     
                     try:
-                        
                         page.locator('a[data-test-id="compose-button"]').click()
                         page.wait_for_timeout(1500)
                         
@@ -201,7 +202,7 @@ def run_single_task():
                 update_task_status(task_id, "running", f"{30 + i*10}%", f"Executing: {action['action']}")
                 output = browser_svc.execute_action(action)
                 
-                page.wait_for_timeout(1500) 
+                page.wait_for_timeout(500) 
                 
                 update_task_status(task_id, "running", f"{35 + i*10}%", "Extracting visible text from page...")
                 

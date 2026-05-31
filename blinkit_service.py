@@ -14,7 +14,7 @@ class BlinkitService:
        location_box.click()
        location_box.fill(location)
 
-       self.page.wait_for_timeout(3000)
+       self.page.wait_for_timeout(1500)
 
     
        print(self.page.locator("body").inner_text())
@@ -22,22 +22,39 @@ class BlinkitService:
     
        self.page.get_by_text(location, exact=False).last.click()
 
-       self.page.wait_for_timeout(3000)
+       self.page.wait_for_timeout(2000)
 
 
     def search_item(self, item_name):
-         self.page.wait_for_timeout(3000)
+        self.page.wait_for_timeout(1500)
 
-    
-         self.page.get_by_text("Search", exact=False).first.click()
-         self.page.wait_for_timeout(1000)
+    # Click the stable search bar container, not the animated Search text
+        search_bar = self.page.locator('[class*="SearchBar"]').first
+        search_bar.click(force=True)
 
-    
-         self.page.keyboard.type(item_name)
-         self.page.wait_for_timeout(1000)
-         self.page.keyboard.press("Enter")
+        self.page.wait_for_timeout(1000)
 
-         self.page.wait_for_timeout(4000)
+    # After clicking search bar, Blinkit should show actual input
+        inputs = self.page.locator("input")
+        count = inputs.count()
+
+        print("INPUT COUNT AFTER SEARCH CLICK:", count)
+
+        for i in range(count):
+         try:
+            print(i, inputs.nth(i).get_attribute("placeholder"))
+         except:
+            pass
+
+    # Use the last input because product search usually opens as a new active input
+        search_box = inputs.last
+        search_box.click(force=True)
+        search_box.fill(item_name)
+
+        self.page.wait_for_timeout(1000)
+        self.page.keyboard.press("Enter")
+
+        self.page.wait_for_timeout(3000)
 
     def add_first_matching_item(self, item_name):
         page_text = self.page.locator("body").inner_text().lower()
