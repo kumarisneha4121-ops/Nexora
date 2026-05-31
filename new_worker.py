@@ -37,7 +37,7 @@ def generate_browser_plan(user_command):
 4. {{"action": "type_text", "value": "some text"}}
 Blinkit Shopping Actions:
 5. {{"action": "open_blinkit"}}
-6. {{"action": "blinkit_add_to_cart", "value": "tomato"}}
+6. {{"action": "blinkit_add_to_cart", "value": "exact item name from user command"}}
 Email Action:
 7. {{"action": "send_email", "value": {{"to": "example@gmail.com", "subject": "Nexora Research Result"}}}}
 
@@ -46,12 +46,13 @@ Email Action:
 2. If user asks for groceries/shopping/cart/order, use Blinkit actions.
 3. Return ONLY valid JSON.
 4. Do not explain anything.
+5. For Blinkit items, keep the full product name. Do not shorten it.
 Output format example:
 
 {{
   "actions": [
     {{"action": "open_blinkit"}},
-    {{"action": "blinkit_add_to_cart", "value": "tomato"}}
+    {{"action": "blinkit_add_to_cart", "value": "Cadbury Dairy Milk Silk Oreo"}}
   ]
 }}
 """
@@ -93,6 +94,7 @@ def run_single_task():
         sys.exit(1)
 
     user_command = task_data.get("command", "")
+    
 
 
     try:
@@ -157,11 +159,16 @@ def run_single_task():
 
             for i, action in enumerate(actions):
                 if action["action"] == "open_blinkit":
+                   update_task_status(task_id, "running", "35%", "Opening Blinkit...")
                    blinkit_svc.open_blinkit()
+                   blinkit_svc.set_location("Motihari Bus Stand")
                    continue
 
                 if action["action"] == "blinkit_add_to_cart":
-                    blinkit_svc.add_to_cart(action["value"])
+                    item_name = action["value"]
+                    update_task_status(task_id, "running", "55%", f"Adding {item_name} to cart...")
+                    blinkit_svc.search_item(item_name)
+                    blinkit_svc.add_first_item()
                     continue
 
                 if action["action"] == "send_email":
@@ -184,7 +191,7 @@ def run_single_task():
                 update_task_status(task_id, "running", f"{30 + i*10}%", f"Executing: {action['action']}")
                 output = browser_svc.execute_action(action)
                 
-                page.wait_for_timeout(1500) 
+                page.wait_for_timeout(500) 
                 
                 update_task_status(task_id, "running", f"{35 + i*10}%", "Extracting visible text from page...")
                 
