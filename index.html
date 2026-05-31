@@ -1023,8 +1023,8 @@ function connectWebSocket(taskId, typingId) {
       liveIndicator.style.display = 'flex';
     }
 
-    // Task Completion
-    if (status === 'completed' || progress >= 100 || progress === '100%') {
+    // Task Completion - THE FIX: Only trigger on ACTUAL 'completed' status from the backend
+    if (status === 'completed') {
       updateThought('Done! Rendering response…');
       liveStatus.innerText = 'Task Complete';
       liveIndicator.style.display = 'none';
@@ -1033,6 +1033,7 @@ function connectWebSocket(taskId, typingId) {
         ws && ws.close();
         removeTyping(typingId);
 
+        // This will now successfully grab the real LLM output instead of the fallback text
         const output = result || 'Task completed successfully.';
         appendMessage('ai', output);
 

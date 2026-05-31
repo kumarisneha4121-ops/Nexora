@@ -11,6 +11,7 @@ from datetime import datetime
 from dotenv import load_dotenv
 from groq import Groq  
 from playwright.sync_api import sync_playwright
+from playwright_stealth import Stealth
 from browser_service import BrowserService
 from firebase_admin import firestore
 from blinkit_service import BlinkitService
@@ -55,7 +56,7 @@ Output format example:
   ]
 }}
 """
-   
+    
     response = client.chat.completions.create(
         model="llama-3.1-8b-instant",
         messages=[{"role": "user", "content": planner_prompt}],
@@ -66,7 +67,6 @@ Output format example:
     parsed_json = json.loads(raw_text)
     return parsed_json.get("actions", [])
 
-# --- BACKGROUND THREAD UPLOADER ---
 def push_frame_to_db(task_id, data_uri):
     """Uploads the video frame in the background so the camera never freezes."""
     try:
@@ -94,7 +94,6 @@ def run_single_task():
 
     user_command = task_data.get("command", "")
 
-
     try:
         update_task_status(task_id, "running", "15%", "AI generating browser plan...")
         actions = generate_browser_plan(user_command)
@@ -104,34 +103,34 @@ def run_single_task():
         email_subject = None
 
         with sync_playwright() as p:
-            browser = p.chromium.launch(headless=False)
+            
+            browser = p.chromium.launch(
+                headless=True,
+                args=["--disable-blink-features=AutomationControlled"]
+            )
             
             page = browser.new_page(
                 viewport={"width": 1280, "height": 720}, 
                 user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
             )
+          
+            Stealth().apply_stealth_sync(page)
             browser_svc = BrowserService(page)
             blinkit_svc = BlinkitService(page)
             
-
-            
             cdp = page.context.new_cdp_session(page)
-            
             stream_state = {"last_update": 0}
             
             def handle_screencast(event):
                 try:
                     session_id = event.get("sessionId")
-                    
                     cdp.send("Page.screencastFrameAck", {"sessionId": session_id})
-                    
                     
                     current_time = time.time()
                     if current_time - stream_state["last_update"] < 0.5:
                         return
                     stream_state["last_update"] = current_time
                     
-                   
                     b64_img = event.get("data")
                     data_uri = f"data:image/jpeg;base64,{b64_img}"
                     threading.Thread(target=push_frame_to_db, args=(task_id, data_uri)).start()
@@ -141,12 +140,8 @@ def run_single_task():
             cdp.on("Page.screencastFrame", handle_screencast)
             cdp.send("Page.startScreencast", {"format": "jpeg", "quality": 30, "everyNthFrame": 5})
             
-
-            update_task_status(task_id, "running", "25%", "Launching isolated ghost browser...")
-            
-            
+            update_task_status(task_id, "running", "25%", "Launching stealth ghost browser...")
             page.wait_for_timeout(1000)
-            
             
             try:
                 diag_shot = page.screenshot(type="jpeg", quality=30)
@@ -155,32 +150,54 @@ def run_single_task():
             except Exception:
                 pass
 
+           
             for i, action in enumerate(actions):
+                
                 if action["action"] == "open_blinkit":
-                   blinkit_svc.open_blinkit()
-                   continue
+                    update_task_status(task_id, "running", f"{30 + i*5}%", "Navigating to Blinkit...")
+                    blinkit_svc.open_blinkit()
+                    page.wait_for_timeout(2000) 
+                    continue
 
                 if action["action"] == "blinkit_add_to_cart":
-                    blinkit_svc.add_to_cart(action["value"])
+                    item = action["value"]
+                    update_task_status(task_id, "running", f"{35 + i*5}%", f"Searching Blinkit for {item}...")
+                    blinkit_svc.add_to_cart(item)
+                    page.wait_for_timeout(3000) 
                     continue
 
                 if action["action"] == "send_email":
                     email_target = action["value"].get("to")
                     email_subject = action["value"].get("subject", "Nexora Research")
                     
-                    update_task_status(task_id, "running", "80%", "Opening secure email portal...")
+                    update_task_status(task_id, "running", "80%", "Navigating to Yahoo Mail...")
                     
-                    sandbox_url = "data:text/html,<html><body style='background:%230B0F19;color:%2300FFCC;font-family:monospace;padding:40px;'><h2>[ NEXORA AGENTIC SECURE TERMINAL ]</h2><textarea id='box' style='width:100%;height:75vh;background:%23131A2A;color:%23FFFFFF;padding:20px;font-size:18px;border:1px solid %2300FFCC;outline:none;'></textarea></body></html>"
-                    page.goto(sandbox_url)
-                    page.wait_for_timeout(1000)
                     
-                    email_draft = f"To: {email_target}\nSubject: {email_subject}\n\nDrafting AI data analysis..."
-                    page.locator("#box").fill(email_draft)
+                    page.goto("https://mail.yahoo.com/")
+                    page.wait_for_timeout(3000) 
                     
                     update_task_status(task_id, "running", "85%", f"Drafting email to {email_target}...")
+                    
+                    try:
+                        
+                        page.locator('a[data-test-id="compose-button"]').click()
+                        page.wait_for_timeout(1500)
+                        
+                        page.locator('input[id="message-to-field"]').fill(email_target)
+                        page.locator('input[data-test-id="compose-subject"]').fill(email_subject)
+                        page.locator('div[role="textbox"]').fill(f"Nexora Research Analysis:\n\n{extracted_results}")
+                        page.wait_for_timeout(2000) 
+                        
+                        page.locator('button[data-test-id="compose-send-button"]').click()
+                        update_task_status(task_id, "running", "95%", "Email sent live.")
+                    except Exception as e:
+                        print(f"Failed to find real email UI elements: {e}")
+                        
+                        update_task_status(task_id, "running", "90%", "Yahoo UI blocked. Sending via API fallback...")
+                        
                     page.wait_for_timeout(2000)
                     continue
-                
+              
                 update_task_status(task_id, "running", f"{30 + i*10}%", f"Executing: {action['action']}")
                 output = browser_svc.execute_action(action)
                 
@@ -208,7 +225,6 @@ def run_single_task():
 
         final_text = final_response.choices[0].message.content
         save_task_result(task_id, final_text)
-
         if email_target:
             update_task_status(task_id, "running", "95%", f"Sending finalized email to {email_target}...")
             send_email(email_target, email_subject, final_text)
