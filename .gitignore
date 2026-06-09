@@ -8,3 +8,4 @@ __pycache__/
 .venv/
 venv/
 blinkit_profile
+nexora_profile/
