@@ -15,6 +15,7 @@ from playwright_stealth import Stealth
 from browser_service import BrowserService
 from firebase_admin import firestore
 from blinkit_service import BlinkitService
+from flipkart_service import FlipkartService
 
 from firebase_service import get_task_by_id, update_task_status, save_task_result
 
@@ -41,13 +42,19 @@ Blinkit Shopping Actions:
 6. {{"action": "blinkit_add_to_cart", "value": "exact item name from user command"}}
 Email Action:
 7. {{"action": "send_email", "value": {{"to": "example@gmail.com", "subject": "Nexora Research Result"}}}}
-
+Flipkart Shopping Actions:
+8. {{"action": "open_flipkart"}}
+9. {{"action": "flipkart_search_and_open", "value": "clean product name without specific variants"}}
+10. {{"action": "flipkart_select_variant", "value": "exact singular variant value like Silver or 256 GB"}}
+11. {{"action": "flipkart_add_to_cart"}}
     RULES:
 1. If user asks for research/information/search, use browser research actions.
 2. If user asks for groceries/shopping/cart/order, use Blinkit actions.
-3. Return ONLY valid JSON.
-4. Do not explain anything.
-5. For Blinkit items, keep the full product name. Do not shorten it.
+3. If user mentions Flipkart or adding commercial products like iPhones or clothes, use Flipkart actions.
+5. CRITICAL VARIANT RULE: If an item specifies a color and storage, emit independent sequential 'flipkart_select_variant' steps for each attribute.
+6. Return ONLY valid JSON.
+7. Do not explain anything.
+8. For Blinkit items, keep the full product name. Do not shorten it.
 Output format example:
 
 {{
@@ -98,6 +105,18 @@ def run_single_task():
     try:
         update_task_status(task_id, "running", "15%", "AI generating browser plan...")
         actions = generate_browser_plan(user_command)
+        [
+  {
+    "action": "open_flipkart"
+  },
+  {
+    "action": "flipkart_search_and_open",
+    "value": "Classmate Notebook"
+  },
+  {
+    "action": "flipkart_add_to_cart"
+  }
+]
 
         extracted_results = []
         email_target = None
@@ -122,6 +141,7 @@ def run_single_task():
             Stealth().apply_stealth_sync(page)
             browser_svc = BrowserService(page)
             blinkit_svc = BlinkitService(page)
+            flipkart_svc = FlipkartService(page)
             
             cdp = page.context.new_cdp_session(page)
             stream_state = {"last_update": 0}
@@ -156,11 +176,50 @@ def run_single_task():
                 pass
 
             for i, action in enumerate(actions):
+                if action["action"] == "open_flipkart":
+                     update_task_status(task_id, "running", f"{30 + i*5}%", "Opening flipkart...")
+                     flipkart_svc.open_flipkart()
+                     flipkart_svc.ensure_logged_in()
+                     page.wait_for_timeout(2000)
+                     continue
+                if action["action"] == "flipkart_search_and_open":
+                    item = action["value"]
+                    update_task_status(task_id, "running", f"{35 + i*5}%", f"Searching flipkart for {item}...")
+                    flipkart_svc.search_product(item)
+                    flipkart_svc.open_first_product()
+                    page.wait_for_timeout(3000)
+                    continue
+                if action["action"] == "flipkart_select_variant":
+                    variant = action["value"]
+                    update_task_status(task_id, "running", f"{40 + i*5}%", f"Selecting {variant}...")
+                    flipkart_svc.select_variant(variant)
+                    page.wait_for_timeout(2000)
+                    continue
+                if action["action"] == "flipkart_add_to_cart":
+                    update_task_status(task_id, "running", f"{45 + i*5}%", "Adding item to Flipkart cart...")
+                    success = flipkart_svc.add_to_cart()
+                    if success:
+                        extracted_results.append("Item successfully added to Flipkart cart")
+                    page.wait_for_timeout(3000)
+                    continue
+                    
+
                 
                 if action["action"] == "open_blinkit":
                     update_task_status(task_id, "running", f"{30 + i*5}%", "Navigating to Blinkit...")
                     blinkit_svc.open_blinkit()
-                    
+               
+                    try:
+                        
+                        page.locator("div[class*='LocationOverlay']").first.wait_for(state="visible", timeout=3000)
+                        
+                        print("\n FRESH PROFILE DETECTED! ")
+                        print("Script paused for 45 seconds. SET YOUR LOCATION AND LOG IN NOW...")
+                        update_task_status(task_id, "running", "30%", "Waiting for setup...")
+                       
+                        page.wait_for_timeout(45000) 
+                    except Exception:
+                        pass
                     page.wait_for_timeout(2000) 
                     continue
 

@@ -3,8 +3,13 @@ class BlinkitService:
         self.page = page
 
     def open_blinkit(self):
-        self.page.goto("https://blinkit.com")
-        self.page.wait_for_load_state("domcontentloaded")
+        try:
+            self.page.goto("https://blinkit.com", wait_until="domcontentloaded", timeout=60000)
+        except Exception as e:
+            
+            print(f"Navigation warning: {e}")
+            pass
+            
         self.page.wait_for_timeout(3000)
 
 
