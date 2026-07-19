@@ -716,6 +716,26 @@
     #workspace.expanded #activity-panel { flex: 0 0 45%; width: 45%; }
     .activity-inner { min-width: 260px; }
   }
+  /* =====================================================
+     CART DECISION OVERLAY
+  ===================================================== */
+  #decision-box {
+    display: none;
+    background: rgba(12, 15, 28, 0.95);
+    border: 1px solid var(--cyan);
+    border-radius: 8px;
+    padding: 16px;
+    margin-bottom: 16px;
+    z-index: 10;
+    text-align: center;
+    box-shadow: 0 0 20px rgba(0, 229, 255, 0.2);
+  }
+  .decision-text { color: #fff; font-size: 13px; margin-bottom: 12px; font-family: var(--font-mono); }
+  .decision-btns { display: flex; gap: 10px; justify-content: center; }
+  .btn-keep { background: var(--bg-glass2); color: var(--cyan); border: 1px solid var(--cyan); padding: 8px 16px; border-radius: 6px; cursor: pointer; transition: 0.2s; }
+  .btn-keep:hover { background: var(--cyan-soft); box-shadow: 0 0 10px var(--cyan-dim); }
+  .btn-clear { background: rgba(255, 77, 109, 0.1); color: var(--red-err); border: 1px solid var(--red-err); padding: 8px 16px; border-radius: 6px; cursor: pointer; transition: 0.2s; }
+  .btn-clear:hover { background: rgba(255, 77, 109, 0.2); box-shadow: 0 0 10px var(--red-err-dim); }
 </style>
 </head>
 <body>
@@ -832,7 +852,13 @@
 
             <img id="live-screen-img" src="" style="width: 100%; height: 100%; object-fit: contain; display: none; z-index: 5;" />
         </div>
-
+        <div id="decision-box">
+            <div class="decision-text">🛒 Items already in cart! What should Nexora do?</div>
+            <div class="decision-btns">
+                <button class="btn-keep" onclick="submitCartDecision('keep')">Keep & Add New</button>
+                <button class="btn-clear" onclick="submitCartDecision('clear')">Clear Cart First</button>
+            </div>
+        </div>
         <div class="activity-thought">
           <div class="thought-label">◈ Current Action</div>
           <div id="thought-text">Standing by...</div>
@@ -853,7 +879,7 @@ const WS_BASE   = 'ws://localhost:8000';
 
 let ws           = null;
 let isProcessing = false;
-
+let currentTaskId = null;
 /* ---- DOM References ---- */
 const workspace    = document.getElementById('workspace');
 const messagesEl   = document.getElementById('messages');
@@ -974,7 +1000,7 @@ async function handleSend() {
 
     const data = await res.json();
     const taskId = data.task_id;
-
+    currentTaskId = taskId;
     if (!taskId) throw new Error('No task_id returned from server.');
 
     updateThought('Connecting to real-time stream…');
@@ -1008,6 +1034,18 @@ function connectWebSocket(taskId, typingId) {
     }
 
     const { status, progress, current_step, result, live_frame } = msg;
+
+    // --- ADD THIS BLOCK ---
+    const decisionBox = document.getElementById('decision-box');
+    if (status === 'awaiting_cart_decision') {
+      decisionBox.style.display = 'block';
+      updateThought('Paused: Awaiting your cart decision...');
+      liveStatus.innerText = 'ACTION REQUIRED';
+      return; // Stop processing UI updates until user clicks
+    } else {
+      decisionBox.style.display = 'none';
+    }
+    // ----------------------
 
     // Update Text Feedback
     if (current_step) {
@@ -1211,6 +1249,23 @@ function showToast(msg, type = 'info', duration = 3200) {
     toast.style.animation = 'toastOut 0.3s ease forwards';
     setTimeout(() => toast.remove(), 300);
   }, duration);
+}
+async function submitCartDecision(choice) {
+  if (!currentTaskId) return;
+  document.getElementById('decision-box').style.display = 'none';
+  updateThought(`Sending decision: ${choice}...`);
+  
+  try {
+    // Send the decision to your FastAPI backend
+    await fetch(`${API_BASE}/tasks/${currentTaskId}/decision`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cart_decision: choice })
+    });
+    showToast('Decision sent to Nexora!', 'info');
+  } catch (err) {
+    showToast('Failed to send decision.', 'error');
+  }
 }
 </script>
 </body>

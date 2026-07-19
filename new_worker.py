@@ -161,6 +161,52 @@ def run_single_task():
                     update_task_status(task_id, "running", f"{30 + i*5}%", "Navigating to Blinkit...")
                     blinkit_svc.open_blinkit()
                     
+                    
+                    if not blinkit_svc.is_logged_in():
+                        print("\n GUEST DETECTED: LOGIN REQUIRED ")
+                        update_task_status(task_id, "paused_for_login", "30%", "ACTION REQUIRED: Please log in to your Blinkit account in the browser.")
+                        
+                        
+                        page.wait_for_timeout(60000)
+                        
+                        
+                        if not blinkit_svc.is_logged_in():
+                            update_task_status(task_id, "failed", "0%", "Task aborted: Security Protocol requires a logged-in account.")
+                            raise Exception("Security Protocol aborted task: User did not log in.")
+                    
+                    
+                    if blinkit_svc.has_items_in_cart():
+                        print("\n EXISTING ITEMS IN CART DETECTED ")
+                        
+                        update_task_status(task_id, "awaiting_cart_decision", "35%", "Cart is not empty. Keep existing items or clear cart?")
+                        
+                        
+                        db = firestore.client()
+                        decision_made = False
+                        user_choice = None
+                        
+                        
+                        for _ in range(30): 
+                            doc = db.collection("tasks").document(task_id).get()
+                            if doc.exists:
+                                data = doc.to_dict()
+                                
+                                if "cart_decision" in data:
+                                    user_choice = data["cart_decision"]
+                                    decision_made = True
+                                    break
+                            page.wait_for_timeout(2000) 
+                            
+                        if user_choice == "clear":
+                            update_task_status(task_id, "running", "40%", "Clearing previous cart items...")
+                            blinkit_svc.clear_cart()
+                        elif user_choice == "keep":
+                            update_task_status(task_id, "running", "40%", "Keeping existing items...")
+                        else:
+                            
+                            update_task_status(task_id, "running", "40%", "No decision received. Proceeding carefully without clearing...")
+
+                    update_task_status(task_id, "running", "45%", "Account verified. Proceeding with shopping...")
                     page.wait_for_timeout(2000) 
                     continue
 
