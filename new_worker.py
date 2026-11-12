@@ -16,7 +16,6 @@ from browser_service import BrowserService
 from firebase_admin import firestore
 from blinkit_service import BlinkitService
 from flipkart_service import FlipkartService
-from serp_search import search_web
 
 from firebase_service import get_task_by_id, update_task_status, save_task_result
 
@@ -48,11 +47,8 @@ Flipkart Shopping Actions:
 9. {{"action": "flipkart_search_and_open", "value": "clean product name without specific variants"}}
 10. {{"action": "flipkart_select_variant", "value": "exact singular variant value like Silver or 256 GB"}}
 11. {{"action": "flipkart_add_to_cart"}}
-SerpApi Search Action:
-12. {{"action": "serp_search_web", "value": "exact search query"}}
     RULES:
 1. If user asks for research/information/search, use browser research actions.
-1A. If the user needs live/current web information, use serp_search_web before continuing with the normal Nexora actions.
 2. If user asks for groceries/shopping/cart/order, use Blinkit actions.
 3. If user mentions Flipkart or adding commercial products like iPhones or clothes, use Flipkart actions.
 5. CRITICAL VARIANT RULE: If an item specifies a color and storage, emit independent sequential 'flipkart_select_variant' steps for each attribute.
@@ -70,7 +66,7 @@ Output format example:
 """
     
     response = client.chat.completions.create(
-        model="openai/gpt-oss-20b",
+        model="llama-3.1-8b-instant",
         messages=[{"role": "user", "content": planner_prompt}],
         response_format={"type": "json_object"}
     )
@@ -166,18 +162,6 @@ def run_single_task():
                 pass
 
             for i, action in enumerate(actions):
-                if action["action"] == "serp_search_web":
-                    query = action["value"]
-                    update_task_status(task_id, "running", f"{30 + i*5}%", f"Searching web for: {query}")
-                    try:
-                        search_results = search_web(query)
-                        extracted_results.extend(search_results)
-                        print("\nSERPAPI SEARCH RESULTS:")
-                        print(json.dumps(search_results, indent=2))
-                    except Exception as e:
-                        print(f"SerpApi search failed: {e}")
-                        extracted_results.append(f"Search failed for '{query}': {str(e)}")
-                    continue
                 if action["action"] == "open_flipkart":
                      update_task_status(task_id, "running", f"{30 + i*5}%", "Opening flipkart...")
                      flipkart_svc.open_flipkart()
@@ -312,7 +296,7 @@ def run_single_task():
 
         raw_scraped_text = str(extracted_results)[:3000]
         final_response = client.chat.completions.create(
-            model="openai/gpt-oss-20b",
+            model="llama-3.1-8b-instant",
             messages=[
                 {
                     "role": "user", 

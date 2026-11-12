@@ -1,4 +1,3 @@
-import re
 from playwright.sync_api import TimeoutError
 
 class FlipkartService:
@@ -8,7 +7,7 @@ class FlipkartService:
     def open_flipkart(self):
         self.page.goto("https://www.flipkart.com")
         self.page.wait_for_load_state("domcontentloaded")
-        self.page.wait_for_timeout(6000)
+        self.page.wait_for_timeout(3000)
 
     def ensure_logged_in(self):
         """
