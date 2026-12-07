@@ -66,7 +66,7 @@ Output format example:
 """
     
     response = client.chat.completions.create(
-        model="llama-3.1-8b-instant",
+        model="openai/gpt-oss-20b",
         messages=[{"role": "user", "content": planner_prompt}],
         response_format={"type": "json_object"}
     )
@@ -296,7 +296,7 @@ def run_single_task():
 
         raw_scraped_text = str(extracted_results)[:3000]
         final_response = client.chat.completions.create(
-            model="llama-3.1-8b-instant",
+            model="openai/gpt-oss-20b",
             messages=[
                 {
                     "role": "user", 
